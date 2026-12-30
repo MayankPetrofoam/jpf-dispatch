@@ -11,6 +11,10 @@
   html,body{margin:0;height:100%;font-family:Arial,sans-serif;background:#141e4a}
   iframe{border:0;width:100%;height:100%;display:block;background:#fff}
   #first{max-width:420px;margin:0 auto;padding:40px 20px;color:#fff;text-align:center}
+  #cam{position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column}
+  #cam video{flex:1;min-height:0;width:100%;object-fit:contain}
+  #cam div{display:flex;gap:10px;padding:14px}
+  #cam button{flex:1;padding:16px;border:0;border-radius:12px;font-size:17px;font-weight:700}
   #first input,#first button{width:100%;box-sizing:border-box;padding:13px;margin-top:10px;border-radius:10px;border:0;font-size:16px}
 </style>
 </head>
@@ -37,6 +41,47 @@ function keep(u) {
   try { localStorage.setItem('jpfurl', u); } catch (e) {}
   open_(u);
 }
+// Live camera: photos can only be clicked now, not picked from the gallery
+function camera(who, origin) {
+  if (document.getElementById('cam')) return;
+  var box = document.createElement('div'), stream = null;
+  box.id = 'cam';
+  box.innerHTML = '<video autoplay playsinline muted></video><div><button>Cancel</button><button>📷 Click photo</button></div>';
+  document.body.appendChild(box);
+  var video = box.querySelector('video'), btn = box.querySelectorAll('button');
+  function close() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    box.remove();
+  }
+  btn[0].onclick = close;
+  btn[1].onclick = function () {
+    if (!video.videoWidth) return;
+    var s = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    var c = document.createElement('canvas');
+    c.width = video.videoWidth * s; c.height = video.videoHeight * s;
+    var g = c.getContext('2d');
+    g.drawImage(video, 0, 0, c.width, c.height);
+    // date and time printed on the photo
+    var stamp = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    g.font = 'bold ' + Math.max(14, Math.round(c.width / 32)) + 'px Arial';
+    g.fillStyle = '#000a'; g.fillRect(0, c.height - c.width / 18, c.width, c.width / 18);
+    g.fillStyle = '#fff'; g.fillText(stamp, 10, c.height - c.width / 60);
+    who.postMessage({ jpf: 'photo', data: c.toDataURL('image/jpeg', 0.75).split(',')[1] }, origin);
+    close();
+  };
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+    .then(function (s) {
+      if (!box.isConnected) return s.getTracks().forEach(function (t) { t.stop(); });
+      stream = s; video.srcObject = s;
+    })
+    .catch(function () { close(); alert('Camera did not open. Please allow camera permission for this app.'); });
+}
+window.addEventListener('message', function (ev) {
+  if (!/^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/.test(ev.origin) || !ev.data || ev.data.jpf !== 'camera') return;
+  ev.source.postMessage({ jpf: 'ack' }, ev.origin);
+  camera(ev.source, ev.origin);
+});
 var saved = decodeURIComponent(location.hash.slice(1));
 try { if (valid(saved)) localStorage.setItem('jpfurl', saved); else saved = localStorage.getItem('jpfurl') || ''; } catch (e) {}
 if (valid(saved)) open_(saved); else document.getElementById('first').hidden = false;
